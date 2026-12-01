@@ -51,7 +51,7 @@ sites:
     limit: 5
 
   - name: yang-yifan
-    type: git
+    type: clone
     repo: https://github.com/Yang-YiFan/Yang-YiFan.github.io.git
     pattern: "blogs/**/*.md"
     exclude: ["blogs.md"]      # 博客索引页，每次提交都会变
@@ -61,7 +61,7 @@ sites:
     limit: 3
 
   - name: mlc
-    type: git
+    type: clone
     repo: https://github.com/mlc-ai/modern-gpu-programming-for-mlsys.git
     pattern: "**/*.md"
     exclude: ["index.md", "README.md"]   # 章节首页只是目录

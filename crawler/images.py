@@ -1,9 +1,9 @@
-#!/usr/bin/env python3
-"""图片抓取公共工具，供三个爬虫脚本复用。
+"""图片下载。
 
-- download_images_from_html : 第二/三类用，从 HTML 正文下载 <img> 并替换为占位符。
-- restore_tokens            : 把占位符还原成 markdown 图片引用。
-- copy_images_from_repo     : 第一类用，把 markdown 里的相对路径图片从本地仓库复制出来。
+三个入口：
+  download_images_from_html  从正文 HTML 里取 <img>，并发下载并替换成占位符
+  download_images_from_repo  github 类型用，按仓库相对路径从 raw 下载
+  copy_images_from_repo      clone 类型用，从本地仓库复制
 """
 
 import os
@@ -13,15 +13,17 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urljoin, urlparse
 
-import requests
 from bs4 import BeautifulSoup
 
-UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"}
-TIMEOUT = 25
+from . import http
+
 IMAGE_WORKERS = 8
 RAW = "https://raw.githubusercontent.com"
 VALID_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".avif", ".ico", ".tiff"}
-TOKEN_RE = re.compile(r"@@IMG_(\d+)@@")
+
+_INLINE_TEXT_TAGS = {"p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "td", "blockquote", "figcaption"}
+_UNWRAP_TAGS = {"figure", "picture", "a", "span", "source"}
+_IMAGE_DIV_HINTS = ("image", "img", "caption", "captioned", "figure", "media", "illustration")
 
 
 def guess_ext(url=""):
@@ -37,11 +39,11 @@ def fresh_dir(d):
 
 
 def download(url, dest, referer=None):
-    headers = dict(UA)
+    headers = {"User-Agent": http.USER_AGENT}
     if referer:
         headers["Referer"] = referer
     try:
-        r = requests.get(url, headers=headers, timeout=TIMEOUT)
+        r = http.session().get(url, headers=headers, timeout=http.TIMEOUT)
         r.raise_for_status()
         with open(dest, "wb") as f:
             f.write(r.content)
@@ -54,15 +56,10 @@ def img_src(img):
     """取 <img> 的图片地址，兼容 lazy-load(srcset/data-src)。"""
     src = img.get("src") or img.get("data-src") or img.get("data-original") or ""
     if not src:
-        s = img.get("srcset") or img.get("data-srcset") or ""
-        if s:
-            src = s.split(",")[0].strip().split(" ")[0]
+        srcset = img.get("srcset") or img.get("data-srcset") or ""
+        if srcset:
+            src = srcset.split(",")[0].strip().split(" ")[0]
     return src.strip()
-
-
-_INLINE_TEXT_TAGS = {"p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "td", "blockquote", "figcaption"}
-_UNWRAP_TAGS = {"figure", "picture", "a", "span", "source"}
-_IMAGE_DIV_HINTS = ("image", "img", "caption", "captioned", "figure", "media", "illustration")
 
 
 def _hoist(soup, p_tag):
@@ -84,13 +81,9 @@ def _hoist(soup, p_tag):
 
 
 def download_images_from_html(html, base_url, assets_dir):
-    """下载 HTML 正文里全部 <img>，替换为 @@IMG_n@@，返回 (新html, {token: 本地文件名})。
-
-    图片是并发下载的——一篇 35 张图的文章串行要 18s，并发后只要 3s 左右。
-    """
+    """下载正文里全部 <img>，替换为 @@IMG_n@@，返回 (新 html, {token: 本地文件名})。"""
     soup = BeautifulSoup(html, "lxml")
     fresh_dir(assets_dir)
-    mapping = {}
 
     jobs = []  # (序号, img 节点, 绝对地址, 本地文件名)
     for img in soup.find_all("img"):
@@ -104,13 +97,13 @@ def download_images_from_html(html, base_url, assets_dir):
         jobs.append((n, img, abs_url, f"img_{n:03d}{guess_ext(abs_url)}"))
 
     def grab(job):
-        _, _, url, local = job
-        return job[0], download(url, os.path.join(assets_dir, local), referer=base_url)
+        return job[0], download(job[2], os.path.join(assets_dir, job[3]), referer=base_url)
 
     with ThreadPoolExecutor(max_workers=IMAGE_WORKERS) as pool:
         ok = dict(pool.map(grab, jobs))
 
-    for n, img, abs_url, local in jobs:
+    mapping = {}
+    for n, img, _abs_url, local in jobs:
         if not ok.get(n):
             continue
         token = f"@@IMG_{n}@@"
@@ -133,57 +126,59 @@ def restore_tokens(md_text, mapping, assets_basename):
     return md_text
 
 
+def _rewrite_markdown_images(md_text, resolve):
+    """把 ![](src) 和 <img src> 统一替换成 ![](assets_basename/本地文件)。"""
+
+    def repl_img(m):
+        name = resolve(m.group(1))
+        return f"![{name}](__BASENAME__/{name})" if name else m.group(0)
+
+    def repl_md(m):
+        name = resolve(m.group(2))
+        return f"![{m.group(1)}](__BASENAME__/{name})" if name else m.group(0)
+
+    md_text = re.sub(r'<img\b[^>]*\bsrc="([^"]+)"[^>]*>', repl_img, md_text)
+    return re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", repl_md, md_text)
+
+
 def download_images_from_repo(md_text, repo, branch, md_path, assets_dir, assets_basename):
-    """第一类（免 clone）：markdown 里的相对路径图片从 GitHub raw 下载。
+    """github 类型：相对路径图片从 GitHub raw 下载。
 
     站点用两种写法：`/assets/img/x.png`（站根相对）和 `../assets/x.png`（相对 md 目录）。
     两种都生成候选仓库路径，先成功的那个算数。
     """
     fresh_dir(assets_dir)
     md_dir = posixpath.dirname(md_path)
-    n = 0
+    counter = [0]
 
-    def handle(src):
-        nonlocal n
+    def resolve(src):
         src = src.strip()
         if not src or src.startswith(("data:", "http://", "https://", "mailto:", "#")):
             return None
         stripped = src.lstrip("/").split("#")[0].split("?")[0]
-        candidates = []
-        if src.startswith("/"):
-            candidates.append(stripped)
+        candidates = [stripped] if src.startswith("/") else []
         candidates.append(posixpath.normpath(posixpath.join(md_dir, stripped)))
         for cand in candidates:
             if cand.startswith(".."):
                 continue
+            counter[0] += 1
+            local = f"img_{counter[0]:03d}{os.path.splitext(cand)[1] or '.png'}"
             url = f"{RAW}/{repo}/{branch}/{cand}"
-            n += 1
-            local = f"img_{n:03d}{os.path.splitext(cand)[1] or '.png'}"
             if download(url, os.path.join(assets_dir, local), referer=f"https://github.com/{repo}"):
                 return local
-            n -= 1
+            counter[0] -= 1
         return None
 
-    def repl_img(m):
-        name = handle(m.group(1))
-        return f"![{name}]({assets_basename}/{name})" if name else m.group(0)
-
-    def repl_md(m):
-        name = handle(m.group(2))
-        return f"![{m.group(1)}]({assets_basename}/{name})" if name else m.group(0)
-
-    md_text = re.sub(r'<img\b[^>]*\bsrc="([^"]+)"[^>]*>', repl_img, md_text)
-    md_text = re.sub(r'!\[([^\]]*)\]\(([^)]+)\)', repl_md, md_text)
-    return md_text
+    return _rewrite_markdown_images(md_text, resolve).replace("__BASENAME__", assets_basename)
 
 
 def copy_images_from_repo(md_text, repo_dir, md_relpath, assets_dir, assets_basename):
+    """clone 类型：相对路径图片从本地仓库复制。"""
     fresh_dir(assets_dir)
     md_dir = os.path.dirname(md_relpath)
-    n = 0
+    counter = [0]
 
-    def handle(src):
-        nonlocal n
+    def resolve(src):
         src = src.strip()
         if not src or src.startswith(("data:", "http://", "https://", "mailto:", "#")):
             return None
@@ -196,26 +191,13 @@ def copy_images_from_repo(md_text, repo_dir, md_relpath, assets_dir, assets_base
                 os.path.join(repo_dir, "static", stripped),
                 os.path.join(repo_dir, stripped),
             ]
-        # 相对 md 所在目录
         candidates.append(os.path.normpath(os.path.join(repo_dir, md_dir, src)))
         local_file = next((c for c in candidates if os.path.isfile(c)), None)
         if local_file is None:
             return None
-        n += 1
-        local = f"img_{n:03d}{os.path.splitext(local_file)[1]}"
+        counter[0] += 1
+        local = f"img_{counter[0]:03d}{os.path.splitext(local_file)[1]}"
         shutil.copy(local_file, os.path.join(assets_dir, local))
         return local
 
-    def repl_img(m):
-        name = handle(m.group(1))
-        return f"![{name}]({assets_basename}/{name})" if name else m.group(0)
-
-    def repl_md(m):
-        name = handle(m.group(2))
-        return f"![{m.group(1)}]({assets_basename}/{name})" if name else m.group(0)
-
-    # <img src="...">
-    md_text = re.sub(r'<img\b[^>]*\bsrc="([^"]+)"[^>]*>', repl_img, md_text)
-    # ![alt](...)
-    md_text = re.sub(r'!\[([^\]]*)\]\(([^)]+)\)', repl_md, md_text)
-    return md_text
+    return _rewrite_markdown_images(md_text, resolve).replace("__BASENAME__", assets_basename)

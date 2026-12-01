@@ -1,0 +1,12 @@
+# 每天 07:23 抓一次。
+#
+# 安装：
+#   crontab -l | cat - deploy/crontab.example | crontab -
+#
+# 注意：% 在 crontab 里要转义成 \%
+# 日志按天切，run.py 有站点失败时返回 1，可以把非 0 接进告警。
+#
+# 可选：GitHub API 限流 60 次/小时/IP，配 token 提到 5000
+# GITHUB_TOKEN=ghp_xxx
+
+23 7 * * * cd /home/hupeng/orca/aiinfra_information && mkdir -p logs && /usr/bin/python3 run.py -w 13 >> logs/crawl-$(date +\%F).log 2>&1
