@@ -1,0 +1,117 @@
+# 站点配置：唯一来源。分类依据是「能否拿到原始 Markdown 源」。
+#
+# type1  git     源码公开，clone 仓库拿 markdown
+# type2  static  源码私有，走 feed/sitemap 抓 HTML
+# type3  cms     富文本平台，走官方 API 或 feed
+#
+# 字段：
+#   name          输出目录名
+#   home          站点首页（写进 front matter 的 source 兜底）
+#   limit         每次最多发现多少条候选（增量模式下只处理没见过的）
+#   pattern       (type1) 仓库里的 markdown 通配符
+#   exclude       (type1) 排除的路径片段：索引页、翻译副本、文档骨架
+#   label         (type1) 只抓标签里含该关键词的译文（如 en）
+#   feed          (type2/3) RSS/Atom 地址
+#   api           (type3) WordPress REST API
+#   sitemap       (type2) sitemap 地址
+#   filter        (type2) sitemap 里 URL 必须包含的片段
+#   content       (type2) 正文 CSS 选择器，trafilatura 抽不好时兜底
+
+sites:
+  # ---------- 第一类：源码公开 ----------
+  # github 类型走 API + raw，不 clone 仓库（原来这三个仓库合计 3G）
+  - name: vllm
+    type: github
+    github: vllm-project/vllm-project.github.io
+    branch: main
+    path: _posts
+    url_base: https://vllm.ai/blog
+    url_style: slug
+    home: https://vllm.ai/blog
+    limit: 5
+
+  - name: lmsys
+    type: github
+    github: lm-sys/lm-sys.github.io
+    branch: main
+    path: blog
+    url_base: https://www.lmsys.org/blog
+    url_style: filename
+    home: https://www.lmsys.org/blog
+    limit: 5
+
+  - name: ezyang
+    type: github
+    github: ezyang/blog.ezyang.com
+    branch: main
+    paths: ["content/posts/2026", "content/posts/2025"]   # 目录按年切，文件名没日期
+    url_base: https://blog.ezyang.com
+    url_style: datepath
+    home: https://blog.ezyang.com
+    limit: 5
+
+  - name: yang-yifan
+    type: git
+    repo: https://github.com/Yang-YiFan/Yang-YiFan.github.io.git
+    pattern: "blogs/**/*.md"
+    exclude: ["blogs.md"]      # 博客索引页，每次提交都会变
+    label: "en"                # 跳过 *_cn.md 翻译副本
+    git_history: true          # 文件没有日期，取 git 最后提交时间
+    home: https://yang-yifan.github.io/blogs/blogs.html
+    limit: 3
+
+  - name: mlc
+    type: git
+    repo: https://github.com/mlc-ai/modern-gpu-programming-for-mlsys.git
+    pattern: "**/*.md"
+    exclude: ["index.md", "README.md"]   # 章节首页只是目录
+    exclude_dirs: ["zh/"]                # 中文副本
+    git_history: true
+    home: https://mlc.ai/modern-gpu-programming-for-mlsys/
+    limit: 3
+
+  # ---------- 第二类：静态站 ----------
+  - name: veitner
+    type: static
+    feed: https://veitner.bearblog.dev/feed/
+    limit: 10
+
+  - name: modular
+    type: static
+    feed: https://www.modular.com/blog/rss.xml
+    content: ".blog-container"   # feed 只有标题，正文得抓页面；不指定会把整站导航带进来
+    limit: 10
+
+  - name: leimao
+    type: static
+    sitemap: https://leimao.github.io/sitemap.xml
+    filter: /blog/
+    content: "article .content"
+    limit: 10
+
+  - name: aleksagordic
+    type: static
+    sitemap: https://www.aleksagordic.com/sitemap.xml
+    filter: /blog/
+    limit: 10
+
+  # ---------- 第三类：CMS / 平台 ----------
+  - name: colfax
+    type: cms
+    api: https://research.colfax-intl.com/wp-json/wp/v2/posts
+    limit: 10
+
+  - name: nvidia
+    type: cms
+    api: https://developer.nvidia.com/blog/wp-json/wp/v2/posts
+    limit: 10
+
+  - name: cudaforfun
+    type: cms
+    feed: https://cudaforfun.substack.com/feed
+    limit: 10
+
+  - name: chipsandcheese
+    type: cms
+    feed: https://chipsandcheese.com/feed
+    limit: 10

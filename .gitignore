@@ -1,0 +1,6 @@
+# 仓库缓存：动辄上 G，绝不入库
+.cache/
+.state/
+output/
+__pycache__/
+*.pyc

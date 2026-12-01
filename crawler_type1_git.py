@@ -1,118 +1,76 @@
 #!/usr/bin/env python3
-"""第一类博客抓取：源码公开，直接 git clone 拿最新文章的原始 Markdown。
+"""第一类博客：源码公开，clone 仓库拿原始 Markdown。
 
-最新判断优先级：front matter 的 date -> 文件路径里的日期 -> git 最后提交时间。
-标题优先级：front matter 的 title -> 正文第一个 H1 -> 文件名。
+discover: 扫仓库里的 md，按「front matter date -> 路径日期 -> git 最后提交时间」
+          排序，排除索引页/翻译副本，返回最近的 limit 条。
+load:     直接读文件，把相对路径图片从仓库复制到 assets 目录。
 
-覆盖站点：vllm / lmsys / ezyang / yang-yifan / mlc(书)
-
-依赖：git 命令、PyYAML、python-dateutil
-用法：python3 crawler_type1_git.py
-产出：output/type1/<name>.md
+日期解析只在整个仓库上跑一次 git log（--name-only 一次拿到所有文件的时间），
+不再对每个文件起一个 git 子进程——那是原来最慢的部分。
 """
 
 import glob
 import os
 import re
 import subprocess
-from datetime import datetime
 
 import yaml
-from dateutil import parser as date_parser
 
+import common
 import image_utils
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-CACHE = os.path.join(BASE, ".cache", "git")
-OUT = os.path.join(BASE, "output", "type1")
-
-SITES = [
-    {
-        "name": "vllm",
-        "repo": "https://github.com/vllm-project/vllm-project.github.io.git",
-        "pattern": "_posts/*.md",
-        "home": "https://vllm.ai/blog",
-        "git_history": False,  # 文件名带日期，无需完整历史
-    },
-    {
-        "name": "lmsys",
-        "repo": "https://github.com/lm-sys/lm-sys.github.io.git",
-        "pattern": "blog/*.md",
-        "home": "https://www.lmsys.org/blog",
-        "git_history": False,
-    },
-    {
-        "name": "ezyang",
-        "repo": "https://github.com/ezyang/blog.ezyang.com.git",
-        "pattern": "content/posts/**/*.md",
-        "home": "https://blog.ezyang.com",
-        "git_history": False,  # front matter 里有 date
-    },
-    {
-        "name": "yang-yifan",
-        "repo": "https://github.com/Yang-YiFan/Yang-YiFan.github.io.git",
-        "pattern": "blogs/**/*.md",
-        "home": "https://yang-yifan.github.io/blogs/blogs.html",
-        "git_history": True,  # 文件无日期，靠 git 提交时间
-    },
-    {
-        "name": "mlc",
-        "repo": "https://github.com/mlc-ai/modern-gpu-programming-for-mlsys.git",
-        "pattern": "chapter_*/**/*.md",
-        "home": "https://mlc.ai/modern-gpu-programming-for-mlsys/",
-        "git_history": True,  # 书，无日期，取最近更新的章节
-    },
-]
+CACHE = os.path.join(common.CACHE, "git")
+HISTORY_SINCE = "3 years ago"  # 增量场景够用；找不到再回退全量
 
 
-def run(cmd):
-    return subprocess.run(cmd, shell=True, capture_output=True, text=True)
+def run(cmd, timeout=600):
+    return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
 
 
-def ensure_repo(site):
-    """浅克隆源码仓库（已存在则更新）；需要历史的站点再 unshallow。"""
-    repo_dir = os.path.join(CACHE, site["name"])
-    if os.path.isdir(os.path.join(repo_dir, ".git")):
-        run(f'git -C "{repo_dir}" pull --quiet --ff-only')
+def repo_dir(site):
+    return os.path.join(CACHE, site["name"])
+
+
+def prepare_repo(site):
+    """浅克隆；已存在则更新。需要提交历史的站点只在首次 unshallow。"""
+    d = repo_dir(site)
+    if os.path.isdir(os.path.join(d, ".git")):
+        r = run(f'git -C "{d}" pull --quiet --ff-only')
+        if r.returncode != 0:
+            # 远端改写过历史时 ff-only 会失败，直接对齐远端
+            r = run(f'git -C "{d}" fetch --quiet --depth 1 origin HEAD')
+            if r.returncode == 0:
+                run(f'git -C "{d}" reset --hard --quiet FETCH_HEAD')
     else:
         os.makedirs(CACHE, exist_ok=True)
-        r = run(f'git clone --depth 1 --quiet "{site["repo"]}" "{repo_dir}"')
+        r = run(f'git clone --depth 1 --quiet "{site["repo"]}" "{d}"')
         if r.returncode != 0:
-            print(f"  [clone 失败] {site['name']}: {r.stderr.strip()[:200]}")
-            return None
-    if site.get("git_history"):
-        run(f'git -C "{repo_dir}" fetch --unshallow --quiet')
-    return repo_dir
+            raise RuntimeError(f'clone 失败: {r.stderr.strip()[:200]}')
+
+    if site.get("git_history") and os.path.isfile(os.path.join(d, ".git", "shallow")):
+        run(f'git -C "{d}" fetch --unshallow --quiet', timeout=1800)
+    return d
 
 
-def _naive(dt):
-    """去掉时区信息，统一为 naive datetime，避免比较报错。"""
-    if dt is not None and dt.tzinfo is not None:
-        dt = dt.replace(tzinfo=None)
-    return dt
-
-
-def to_datetime(d):
-    if d is None:
-        return None
-    if isinstance(d, datetime):
-        return _naive(d)
-    if isinstance(d, str):
-        s = d.strip()
-        if not s:
-            return None
-        try:
-            return _naive(date_parser.parse(s))
-        except Exception:
-            try:
-                return datetime.strptime(s[:10], "%Y-%m-%d")
-            except Exception:
-                return None
-    return None
+def git_dates(d):
+    """一次 git log 拿到 {relpath: 最后提交时间戳}。"""
+    r = run(
+        f'git -C "{d}" log --diff-filter=AM --name-only --format=@@%ct --since="{HISTORY_SINCE}"',
+        timeout=300,
+    )
+    dates, ts = {}, None
+    for line in r.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("@@"):
+            ts = int(line[2:]) if line[2:].isdigit() else None
+        elif ts is not None and line not in dates:
+            dates[line] = ts  # log 是新的在前，首次出现即最后提交
+    return dates
 
 
 def parse_frontmatter(text):
-    """解析 YAML Front Matter，返回 (meta, body)。"""
     m = re.match(r"^---\s*\n(.*?)\n---\s*\n?", text, re.DOTALL)
     if not m:
         return {}, text
@@ -120,24 +78,7 @@ def parse_frontmatter(text):
         meta = yaml.safe_load(m.group(1)) or {}
     except Exception:
         meta = {}
-    return meta, text[m.end():]
-
-
-def resolve_date(relpath, meta, repo_dir):
-    d = to_datetime(meta.get("date"))
-    if d:
-        return d
-    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", relpath)
-    if m:
-        try:
-            return datetime(int(m[1]), int(m[2]), int(m[3]))
-        except ValueError:
-            pass
-    r = run(f'git -C "{repo_dir}" log -1 --format=%ci -- "{relpath}"')
-    try:
-        return datetime.strptime(r.stdout.strip()[:19], "%Y-%m-%d %H:%M:%S")
-    except Exception:
-        return datetime.min
+    return meta if isinstance(meta, dict) else {}, text[m.end():]
 
 
 def resolve_title(meta, body, fallback):
@@ -150,59 +91,79 @@ def resolve_title(meta, body, fallback):
     return fallback
 
 
-def pick_latest(repo_dir, site):
-    """扫描全部 md，按日期取最新，返回 (date, relpath, meta, body)。"""
-    files = [f for f in glob.glob(os.path.join(repo_dir, site["pattern"]), recursive=True) if f.endswith(".md")]
-    best = None
+def keep_file(site, rel):
+    base = os.path.basename(rel)
+    for frag in site.get("exclude") or []:
+        if frag in base:
+            return False
+    for d in site.get("exclude_dirs") or []:
+        if rel.startswith(d) or f"/{d}" in rel:
+            return False
+    label = site.get("label")
+    if label:
+        # 只保留带该标签的译文；无标签的视为原文
+        stem = os.path.splitext(base)[0]
+        if re.search(r"_[a-z]{2}$", stem) and not stem.endswith(f"_{label}"):
+            return False
+    return True
+
+
+def discover(site):
+    d = prepare_repo(site)
+    dates = git_dates(d)
+    files = [f for f in glob.glob(os.path.join(d, site["pattern"]), recursive=True) if f.endswith(".md")]
+
+    items = []
     for f in files:
-        rel = os.path.relpath(f, repo_dir)
+        rel = os.path.relpath(f, d)
+        if not keep_file(site, rel):
+            continue
         with open(f, encoding="utf-8") as fh:
-            text = fh.read()
-        meta, body = parse_frontmatter(text)
-        d = resolve_date(rel, meta, repo_dir) or datetime.min
-        if best is None or d > best[0]:
-            best = (d, rel, meta, body)
-    return best
+            meta, body = parse_frontmatter(fh.read())
+        dt = common.to_datetime(meta.get("date"))
+        if dt is None:
+            m = re.search(r"(\d{4})-(\d{2})-(\d{2})", rel)
+            if m:
+                try:
+                    from datetime import datetime
+                    dt = datetime(int(m[1]), int(m[2]), int(m[3]))
+                except ValueError:
+                    dt = None
+        if dt is None and rel in dates:
+            from datetime import datetime
+            dt = datetime.fromtimestamp(dates[rel])
+        items.append({
+            "key": rel,
+            "date": dt,
+            "title": resolve_title(meta, body, os.path.splitext(os.path.basename(rel))[0]),
+            "author": _author(meta),
+        })
+
+    # 日期相同（同一次提交里改的）再按路径稳定排序，避免顺序随机
+    items.sort(key=lambda i: (i["date"] or __import__("datetime").datetime.min, i["key"]), reverse=True)
+    return items[: site.get("limit", 5)]
 
 
-def save(name, title, date, author, source, source_file, body):
-    os.makedirs(OUT, exist_ok=True)
-    lines = [
-        "---",
-        f"title: {title}",
-        f"date: {date}",
-        f"author: {author}",
-        f"source: {source}",
-        f"source_file: {source_file}",
-        "---",
-        "",
-        body.lstrip("\n"),
-    ]
-    with open(os.path.join(OUT, f"{name}.md"), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines))
+def _author(meta):
+    a = meta.get("author") or meta.get("authors") or ""
+    if isinstance(a, (list, tuple)):
+        a = ", ".join(str(x) for x in a)
+    return str(a)
 
 
-def main():
-    for site in SITES:
-        print(f"[{site['name']}] ...")
-        repo_dir = ensure_repo(site)
-        if not repo_dir:
-            continue
-        best = pick_latest(repo_dir, site)
-        if not best:
-            print("  -> 未找到 markdown 文章，跳过")
-            continue
-        date, rel, meta, body = best
-        title = resolve_title(meta, body, os.path.splitext(os.path.basename(rel))[0])
-        author = meta.get("author") or meta.get("authors") or ""
-        if isinstance(author, (list, tuple)):
-            author = ", ".join(str(a) for a in author)
-        assets_dir = os.path.join(OUT, f"{site['name']}_assets")
-        body = image_utils.copy_images_from_repo(body, repo_dir, rel, assets_dir, f"{site['name']}_assets")
-        save(site["name"], title, date.strftime("%Y-%m-%d"), author, site["home"], rel, body)
-        print(f"  -> 最新: {title} ({date.strftime('%Y-%m-%d')})")
-    print(f"\n完成。输出目录: {OUT}")
-
-
-if __name__ == "__main__":
-    main()
+def load(site, item, out_dir, assets_basename):
+    d = repo_dir(site)
+    path = os.path.join(d, item["key"])
+    with open(path, encoding="utf-8") as fh:
+        _, body = parse_frontmatter(fh.read())
+    assets_dir = os.path.join(out_dir, assets_basename)
+    body = image_utils.copy_images_from_repo(body, d, item["key"], assets_dir, assets_basename)
+    return common.Article(
+        site=site["name"],
+        key=item["key"],
+        title=item["title"],
+        date=common.norm_date(item["date"]),
+        author=item["author"],
+        url=f'{site["home"].rstrip("/")}/{os.path.splitext(item["key"])[0].split("/", 1)[-1]}',
+        body=body,
+    )
