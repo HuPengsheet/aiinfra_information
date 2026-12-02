@@ -1,21 +1,32 @@
-# 站点配置：唯一来源。分类依据是「能否拿到原始 Markdown 源」。
+# 站点配置：唯一来源。分类依据是「原始内容怎么拿」。
 #
-# type1  git     源码公开，clone 仓库拿 markdown
-# type2  static  源码私有，走 feed/sitemap 抓 HTML
-# type3  cms     富文本平台，走官方 API 或 feed
+# github          源码公开，GitHub API 列目录 + raw 取原文
+# clone           源码公开但内容无日期，浅 clone 仓库靠 git log 取时间
+# github_release  GitHub Releases API（限流自动回退 releases.atom），追踪发版记录
+# static          源码私有，走 feed / sitemap / 版本化单页抓 HTML
+# cms             富文本平台，走官方 API 或 feed
+# huggingface     Hugging Face 组织最新模型卡（按 createdAt）
 #
 # 字段：
-#   name          输出目录名
-#   home          站点首页（写进 front matter 的 source 兜底）
-#   limit         每次最多发现多少条候选（增量模式下只处理没见过的）
-#   pattern       (type1) 仓库里的 markdown 通配符
-#   exclude       (type1) 排除的路径片段：索引页、翻译副本、文档骨架
-#   label         (type1) 只抓标签里含该关键词的译文（如 en）
-#   feed          (type2/3) RSS/Atom 地址
-#   api           (type3) WordPress REST API
-#   sitemap       (type2) sitemap 地址
-#   filter        (type2) sitemap 里 URL 必须包含的片段
-#   content       (type2) 正文 CSS 选择器，trafilatura 抽不好时兜底
+#   name               输出目录名
+#   home               站点首页（写进 front matter 的 source 兜底）
+#   limit              每次最多发现多少条候选（增量模式下只处理没见过的）
+#   pattern            (clone) 仓库里的 markdown 通配符
+#   exclude            (clone/static) 排除的路径或 URL 片段
+#   label              (clone) 只抓标签里含该关键词的译文（如 en）
+#   include_prerelease (github_release) 是否包含预发布版本（默认 false）
+#   exclude_tag        (github_release) 过滤 tag/标题的正则
+#   feed               (static/cms) RSS/Atom 地址
+#   api                (cms) WordPress REST API
+#   sitemap            (static) sitemap 地址
+#   filter             (static) sitemap 里 URL 必须包含的片段
+#   page               (static) 单页版本追踪地址
+#   version_regex      (static) 单页提取版本号的正则
+#   index              (static) 无 RSS/Sitemap 博客的列表页地址
+#   link_regex         (static) 列表页提取文章链接的正则
+#   content            (static) 正文 CSS 选择器，trafilatura 抽不好时兜底
+#   org / orgs         (huggingface) 组织名
+#   exclude_regex      (huggingface) 跳过命中的模型名正则
 
 sites:
   # ---------- 第一类：源码公开 ----------
@@ -114,4 +125,313 @@ sites:
   - name: chipsandcheese
     type: cms
     feed: https://chipsandcheese.com/feed
+    limit: 10
+
+  # ---------- CUDA / TensorRT / 底层库与推理框架发布 ----------
+  - name: cuda-release-notes
+    type: static
+    page: https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html
+    version_regex: "CUDA Toolkit\\s+[\\d.]+"
+    content: "div[role=main]"
+    limit: 1
+
+  - name: nvidia-cuda
+    type: cms
+    feed: https://developer.nvidia.com/blog/tag/cuda/feed/
+    limit: 10
+
+  - name: cuda-samples
+    type: github_release
+    github: NVIDIA/cuda-samples
+    limit: 5
+
+  - name: tensorrt
+    type: github_release
+    github: NVIDIA/TensorRT
+    limit: 5
+
+  - name: tensorrt-llm
+    type: github_release
+    github: NVIDIA/TensorRT-LLM
+    limit: 5
+
+  - name: nvidia-tensorrt
+    type: cms
+    feed: https://developer.nvidia.com/blog/tag/tensorrt/feed/
+    limit: 10
+
+  - name: nvidia-tensorrt-llm
+    type: cms
+    api: https://developer.nvidia.com/blog/wp-json/wp/v2/posts?tags=3673
+    limit: 10
+
+  - name: cutlass
+    type: github_release
+    github: NVIDIA/cutlass
+    limit: 5
+
+  - name: nccl
+    type: github_release
+    github: NVIDIA/nccl
+    limit: 5
+
+  - name: triton
+    type: github_release
+    github: triton-lang/triton
+    limit: 5
+
+  - name: flash-attention
+    type: github_release
+    github: Dao-AILab/flash-attention
+    limit: 5
+
+  - name: vllm-releases
+    type: github_release
+    github: vllm-project/vllm
+    limit: 5
+
+  - name: sglang-releases
+    type: github_release
+    github: sgl-project/sglang
+    limit: 5
+
+  # ---------- 国内大模型最新发布（官网 + Hugging Face 组织） ----------
+  - name: deepseek
+    type: static
+    sitemap: https://api-docs.deepseek.com/sitemap.xml
+    filter: /news/
+    limit: 10
+
+  - name: qwen
+    type: static
+    feed: https://qwenlm.github.io/blog/index.xml
+    limit: 10
+
+  - name: hf-deepseek
+    type: huggingface
+    org: deepseek-ai
+    limit: 5
+
+  - name: hf-qwen
+    type: huggingface
+    org: Qwen
+    limit: 5
+
+  - name: hf-glm
+    type: huggingface
+    org: zai-org
+    limit: 5
+
+  - name: hf-kimi
+    type: huggingface
+    org: moonshotai
+    limit: 5
+
+  - name: hf-minimax
+    type: huggingface
+    org: MiniMaxAI
+    limit: 5
+
+  - name: hf-seed
+    type: huggingface
+    org: ByteDance-Seed
+    limit: 5
+
+  - name: hf-stepfun
+    type: huggingface
+    org: stepfun-ai
+    limit: 5
+
+  # ---------- 主流 AI Infra / 框架 / 芯片工程博客 ----------
+  - name: pytorch-blog
+    type: cms
+    feed: https://pytorch.org/feed/
+    limit: 10
+
+  - name: huggingface-blog
+    type: static
+    feed: https://huggingface.co/blog/feed.xml
+    limit: 10
+
+  - name: modal
+    type: static
+    feed: https://modal.com/blog/atom.xml
+    limit: 10
+
+  - name: together
+    type: static
+    sitemap: https://www.together.ai/sitemap.xml
+    filter: /blog/
+    limit: 10
+
+  - name: baseten
+    type: static
+    sitemap: https://www.baseten.co/sitemap.xml
+    filter: /blog/
+    exclude: ["/blog/category/", "/blog/author/"]
+    limit: 10
+
+  - name: semianalysis
+    type: cms
+    feed: https://www.semianalysis.com/feed
+    limit: 10
+
+  # ---------- 推理编排、KV Cache 与核心算子库 ----------
+  - name: flashinfer
+    type: github_release
+    github: flashinfer-ai/flashinfer
+    limit: 5
+
+  - name: nvidia-dynamo
+    type: github_release
+    github: ai-dynamo/dynamo
+    limit: 5
+
+  - name: mooncake
+    type: github_release
+    github: kvcache-ai/Mooncake
+    limit: 5
+
+  - name: lmcache
+    type: github_release
+    github: LMCache/LMCache
+    limit: 5
+
+  - name: deepep
+    type: github_release
+    github: deepseek-ai/DeepEP
+    limit: 5
+
+  - name: deepgemm
+    type: github_release
+    github: deepseek-ai/DeepGEMM
+    limit: 5
+
+  - name: fireworks
+    type: static
+    sitemap: https://fireworks.ai/sitemap.xml
+    filter: /blog/
+    limit: 10
+
+  # ---------- 分布式训练与 RL 后训练 Infra ----------
+  - name: verl
+    type: github_release
+    github: volcengine/verl
+    limit: 5
+
+  - name: megatron-lm
+    type: github_release
+    github: NVIDIA/Megatron-LM
+    limit: 5
+
+  - name: torchtitan
+    type: github_release
+    github: pytorch/torchtitan
+    limit: 5
+
+  - name: deepspeed
+    type: github_release
+    github: deepspeedai/DeepSpeed
+    limit: 5
+
+  - name: anyscale
+    type: static
+    sitemap: https://www.anyscale.com/sitemap.xml
+    filter: /blog/
+    limit: 10
+
+  - name: primeintellect
+    type: static
+    sitemap: https://www.primeintellect.ai/sitemap.xml
+    filter: /blog/
+    limit: 10
+
+  # ---------- 非 NVIDIA 算力与端侧推理生态 ----------
+  - name: amd-rocm
+    type: static
+    feed: https://rocm.blogs.amd.com/blog/atom.xml
+    limit: 10
+
+  - name: jax
+    type: github_release
+    github: jax-ml/jax
+    limit: 5
+
+  - name: llama-cpp
+    type: github_release
+    github: ggml-org/llama.cpp
+    limit: 5
+
+  - name: mlx
+    type: github_release
+    github: ml-explore/mlx
+    limit: 5
+
+  # ---------- 顶级实验室与大厂系统工程博客 ----------
+  - name: anthropic-eng
+    type: static
+    index: https://www.anthropic.com/engineering
+    link_regex: "^/research/"
+    limit: 10
+
+  - name: thinkingmachines
+    type: static
+    sitemap: https://thinkingmachines.ai/sitemap.xml
+    filter: /blog/
+    limit: 10
+
+  - name: meta-engineering
+    type: cms
+    feed: https://engineering.fb.com/category/ml-applications/feed/
+    limit: 10
+
+  - name: openai
+    type: static
+    feed: https://openai.com/news/rss.xml
+    limit: 10
+
+  - name: cursor
+    type: static
+    sitemap: https://cursor.com/sitemap.xml
+    filter: /blog/
+    exclude: ["/blog/topic/"]
+    limit: 10
+
+  - name: cloudflare
+    type: cms
+    feed: https://blog.cloudflare.com/rss/
+    limit: 10
+
+  # ---------- 硬核个人博客与数据中心硬件媒体 ----------
+  - name: horace
+    type: static
+    index: https://horace.io/writing.html
+    link_regex: "^[a-z0-9_-]+\\.html$"
+    exclude: ["index.html", "research.html", "writing.html", "projects.html", "cp.html"]
+    limit: 10
+
+  - name: siboehm
+    type: static
+    feed: https://siboehm.com/feed.xml
+    limit: 10
+
+  - name: timdettmers
+    type: cms
+    feed: https://timdettmers.com/feed/
+    limit: 10
+
+  - name: hazyresearch
+    type: static
+    index: https://hazyresearch.stanford.edu/blog
+    link_regex: "^/blog/20\\d{2}-"
+    limit: 10
+
+  - name: servethehome
+    type: cms
+    feed: https://www.servethehome.com/feed/
+    limit: 10
+
+  - name: nextplatform
+    type: cms
+    feed: https://www.nextplatform.com/feed/
     limit: 10

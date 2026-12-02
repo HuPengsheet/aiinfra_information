@@ -5,21 +5,25 @@
     load(site, item, out_dir, assets)   -> Article       才去拉正文和图片
 """
 
-from . import cms, clone, github, static
+from . import cms, clone, github, github_release, huggingface, static
 
 SOURCES = {
     "github": github,
+    "github_release": github_release,
     "clone": clone,
     "static": static,
     "cms": cms,
+    "huggingface": huggingface,
 }
 
 # 落盘目录：github 和 clone 都属于「第一类：源码公开」
 TYPE_DIR = {
     "github": "git",
+    "github_release": "release",
     "clone": "git",
     "static": "static",
     "cms": "cms",
+    "huggingface": "model",
 }
 
 

@@ -2,14 +2,16 @@
 
 抓取 AI Infra 方向的博客和技术文章，落成本地 Markdown（含图片），支持每日增量运行。
 
-站点按「原始内容怎么拿」分四类，配置在 [`sites.yaml`](sites.yaml)：
+站点按「原始内容怎么拿」分六类，配置在 [`sites.yaml`](sites.yaml)：
 
-| type | 取法 | 站点 |
+| type | 取法 | 站点示例 |
 |---|---|---|
 | `github` | GitHub API 列目录 + raw 取原文，**不 clone** | vllm、lmsys、ezyang |
 | `clone` | 浅 clone 仓库读 `.md`（内容里没日期，只能靠 git 提交时间） | yang-yifan、mlc |
-| `static` | 走 feed / sitemap，抓 HTML 抽正文 | veitner、modular、leimao、aleksagordic |
-| `cms` | WordPress REST API / Substack RSS | colfax、nvidia、cudaforfun、chipsandcheese |
+| `github_release` | GitHub Releases API（限流回退 `releases.atom`），自动跳过预发布 | tensorrt、tensorrt-llm、cutlass、nccl、triton、flash-attention、flashinfer、nvidia-dynamo、mooncake、lmcache、verl、megatron-lm、torchtitan、deepspeed、jax、llama-cpp、mlx 等 |
+| `static` | 走 feed / sitemap / 列表页 / 版本化单页，抓 HTML 抽正文 | veitner、modular、leimao、aleksagordic、cuda-release-notes、deepseek、qwen、fireworks、anyscale、primeintellect、amd-rocm、anthropic-eng、thinkingmachines、openai、cursor、horace、siboehm、hazyresearch 等 |
+| `cms` | WordPress REST API / Substack / RSS | colfax、nvidia、nvidia-cuda、nvidia-tensorrt、nvidia-tensorrt-llm、cudaforfun、chipsandcheese、pytorch-blog、semianalysis、meta-engineering、cloudflare、timdettmers、servethehome、nextplatform |
+| `huggingface` | Hugging Face API 按 `createdAt` 追踪组织最新模型卡（`README.md`） | hf-deepseek、hf-qwen、hf-glm、hf-kimi、hf-minimax、hf-seed、hf-stepfun |
 
 ## 快速开始
 
@@ -64,9 +66,11 @@ crawler/
 └── sources/
     ├── __init__.py        类型注册表
     ├── github.py          type: github
+    ├── github_release.py  type: github_release
     ├── clone.py           type: clone
     ├── static.py          type: static
-    └── cms.py             type: cms
+    ├── cms.py             type: cms
+    └── huggingface.py     type: huggingface
 ```
 
 每种 source 只实现两个函数：

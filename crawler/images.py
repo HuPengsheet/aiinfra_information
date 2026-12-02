@@ -122,7 +122,9 @@ def download_images_from_html(html, base_url, assets_dir):
 
 def restore_tokens(md_text, mapping, assets_basename):
     for token, local in mapping.items():
-        md_text = md_text.replace(token, f"![{local}]({assets_basename}/{local})")
+        repl = f"![{local}]({assets_basename}/{local})"
+        # trafilatura 会把占位符里的下划线转义成 \_（如 @@IMG\_6@@）
+        md_text = md_text.replace(token.replace("_", r"\_"), repl).replace(token, repl)
     return md_text
 
 

@@ -123,8 +123,10 @@ def main():
             ap.error(f"未知站点: {', '.join(sorted(missing))}")
     if args.list:
         for s in sites:
-            print(f'{s["name"]:14s} {s["type"]:7s} '
-                  f'{s.get("github") or s.get("repo") or s.get("feed") or s.get("sitemap") or s.get("api")}')
+            target = (s.get("github") or s.get("repo") or s.get("feed") or s.get("sitemap")
+                      or s.get("api") or s.get("page") or s.get("index")
+                      or s.get("org") or ",".join(s.get("orgs") or []))
+            print(f'{s["name"]:20s} {s["type"]:14s} {target}')
         return 0
 
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
