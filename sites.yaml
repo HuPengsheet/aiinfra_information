@@ -441,11 +441,6 @@ sites:
     github: jax-ml/jax
     limit: 5
 
-  - name: llama-cpp
-    type: github_release
-    github: ggml-org/llama.cpp
-    limit: 5
-
   - name: mlx
     type: github_release
     github: ml-explore/mlx
