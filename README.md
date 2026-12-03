@@ -42,6 +42,7 @@ front matter：`title / date / author / source / site`。
 ## 生成 HTML 速览
 
 ```bash
+python3 tools/summarize_zh.py --days 3           # 生成中文大纲（缓存，增量只补新的）
 python3 tools/render_html.py --days 3            # 近 3 天 -> output/report.html
 python3 tools/render_html.py --days 7 --out output/week.html
 ```
@@ -49,6 +50,10 @@ python3 tools/render_html.py --days 7 --out output/week.html
 读 `output/` 里的 Markdown，按日期过滤后渲染成一个自包含的单页 HTML（无外部依赖，
 双击就能看）。按「源码博客 / 工程博客 / 媒体与平台 / 版本发布 / 模型发布」分组，
 支持关键词搜索和分组筛选，同一篇按 `source` 去重。
+
+**每张卡片必须给中文大纲 + 原文链接**：英文源占多数，`summarize_zh.py` 用 codex 批量把
+标题和正文开头压成一两句中文，按 `source` 缓存到 `.state/zh_summaries.json`，重复渲染
+不会重复调用模型；没有缓存时 `render_html.py` 回退到原文摘要。
 
 ## 增量逻辑
 

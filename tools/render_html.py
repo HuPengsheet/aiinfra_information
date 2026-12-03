@@ -9,6 +9,7 @@
 
 import argparse
 import html
+import json
 import os
 import re
 import sys
@@ -104,6 +105,8 @@ def collect(root, since, until):
                     "author": str(meta.get("author") or "").strip(),
                     "excerpt": excerpt(body),
                     "images": len(re.findall(r"!\[[^\]]*\]\(", body or "")),
+                    "key": str(meta.get("source") or "") or os.path.relpath(path, root),
+                    "body_head": excerpt(body, 900),
                 })
     # 同一篇可能因为早期没有日期而落盘了两次（文件名带不同日期），按 source 去重留最新的
     best = {}
@@ -141,8 +144,12 @@ section{margin:20px 0 6px;grid-column:1/-1;font-size:13px;font-weight:600;
         color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
 article{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;
         display:flex;flex-direction:column;gap:8px}
-article a.t{color:inherit;text-decoration:none;font-weight:600;line-height:1.4}
+p.zh{margin:0;font-size:14px;line-height:1.65}
+p.ex{color:var(--dim);font-size:13px}
+article a.t{color:var(--dim);text-decoration:none;font-size:12.5px;line-height:1.4;
+            border-top:1px solid var(--line);padding-top:8px}
 article a.t:hover{color:var(--accent)}
+.arrow{font-size:11px;opacity:.7}
 .badges{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--dim);flex-wrap:wrap}
 .badge{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
 .ex{color:var(--dim);font-size:13px;margin:0}
@@ -175,6 +182,14 @@ chips.forEach(c=>c.addEventListener('click',()=>{
 
 
 def render(rows, since, until, out):
+    zh_cache = {}
+    cache_path = os.path.join(config.BASE, ".state", "zh_summaries.json")
+    if os.path.isfile(cache_path):
+        try:
+            zh_cache = json.load(open(cache_path, encoding="utf-8"))
+        except Exception:
+            zh_cache = {}
+
     counts = {}
     for r in rows:
         counts[r["group"]] = counts.get(r["group"], 0) + 1
@@ -190,20 +205,28 @@ def render(rows, since, until, out):
         if r["group"] != current:
             current = r["group"]
             cards.append(f"<section>{GROUPS[current]}</section>")
+
+        zh = zh_cache.get(r["key"], "")
         meta_bits = [f'<span class="badge">{html.escape(r["label"])}</span>',
                      f'<time>{r["date"]}</time>']
         if r["author"]:
             who = r["author"] if len(r["author"]) <= 24 else r["author"][:24].rstrip() + "…"
             meta_bits.append(f'<span>{html.escape(who)}</span>')
-        if r["images"]:
-            meta_bits.append(f'<span>{r["images"]} 图</span>')
+
         title = html.escape(r["title"])
-        link = f'<a class="t" href="{html.escape(r["url"])}" target="_blank" rel="noopener">{title}</a>' if r["url"] else f'<span class="t">{title}</span>'
-        haystack = html.escape((r["title"] + " " + r["excerpt"] + " " + r["site"]).lower(), quote=True)
+        if r["url"]:
+            link = (f'<a class="t" href="{html.escape(r["url"])}" target="_blank" rel="noopener" '
+                    f'title="打开原文">{title} <span class="arrow">↗</span></a>')
+        else:
+            link = f'<span class="t">{title}</span>'
+
+        # 中文大纲为主；没有大纲时才退到原文摘要
+        outline = f'<p class="zh">{html.escape(zh)}</p>' if zh else f'<p class="zh ex">{html.escape(r["excerpt"])}</p>'
+        haystack = html.escape((zh + " " + r["title"] + " " + r["excerpt"] + " " + r["site"]).lower(),
+                               quote=True)
         cards.append(
             f'<article data-group="{r["group"]}" data-text="{haystack}">'
-            f'{link}<div class="badges">{"".join(meta_bits)}</div>'
-            f'<p class="ex">{html.escape(r["excerpt"])}</p></article>'
+            f'{outline}{link}<div class="badges">{"".join(meta_bits)}</div></article>'
         )
 
     body = "".join(cards) if rows else '<p class="empty">这个时间段没有抓到内容。</p>'
