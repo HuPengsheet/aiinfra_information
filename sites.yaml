@@ -271,8 +271,9 @@ sites:
     sitemap: https://www.dramx.com/sitemap.xml
     # 文章 URL 形如 /News/IC/20261203-41558.html；分类页没有日期段，用正则排掉
     url_regex: "^https://www\\.dramx\\.com/News/[^/]+/\\d{8}-\\d+\\.html$"
-    content: ".newscont"
+    content: ".newspage-cont"   # 只取正文；.newscont 会带上面包屑和分享栏
     title_from_page: true      # URL 是数字 ID，标题要从页面取
+    strip_title: ["-全球半导体观察"]
     limit: 10
 
   - name: digitimes

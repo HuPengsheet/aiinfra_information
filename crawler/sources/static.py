@@ -23,6 +23,14 @@ THIN_BODY = 400  # 正文短于这个字符数就认为 feed 只给了摘要
 
 # ---------------- feed ----------------
 
+def _strip_site_suffix(site, title):
+    """去掉标题尾部的站点名（如 dramx 的「-全球半导体观察」）。"""
+    for suffix in site.get("strip_title") or []:
+        if title.endswith(suffix):
+            return title[: -len(suffix)].strip()
+    return title
+
+
 def _feed_items(site):
     d = feedparser.parse(http.fetch(site["feed"]).content)
     if not d.entries:
@@ -148,7 +156,7 @@ def _sitemap_items(site):
                 meta = extract_meta(html_text)
                 it["_page_html"] = html_text
                 it["_page_meta"] = meta
-                it["title"] = meta["title"] or it["title"]
+                it["title"] = _strip_site_suffix(site, meta["title"] or it["title"])
                 # URL 里的日期更可靠（页面里的日期常是推荐位/免责声明里的旧日期）
                 it["date"] = it["date"] or text.to_datetime(meta["date"])
                 it["author"] = meta["author"]
@@ -319,6 +327,6 @@ def load(site, item, out_dir, assets_basename):
         title = meta["title"] or os.path.basename(item["url"].rstrip("/"))
 
     return Article(
-        site=site["name"], key=item["key"], title=text.clean_title(title),
+        site=site["name"], key=item["key"], title=text.clean_title(_strip_site_suffix(site, title)),
         date=text.norm_date(date), author=author, url=item["url"], body=body,
     )

@@ -39,6 +39,17 @@ output/<type>/<site>/<YYYY-MM-DD>-<slug>_assets/      # 正文图片
 
 front matter：`title / date / author / source / site`。
 
+## 生成 HTML 速览
+
+```bash
+python3 tools/render_html.py --days 3            # 近 3 天 -> output/report.html
+python3 tools/render_html.py --days 7 --out output/week.html
+```
+
+读 `output/` 里的 Markdown，按日期过滤后渲染成一个自包含的单页 HTML（无外部依赖，
+双击就能看）。按「源码博客 / 工程博客 / 媒体与平台 / 版本发布 / 模型发布」分组，
+支持关键词搜索和分组筛选，同一篇按 `source` 去重。
+
 ## 增量逻辑
 
 每次只落地 `.state/seen.json` 里没有的条目，重复跑不会重复产出。
