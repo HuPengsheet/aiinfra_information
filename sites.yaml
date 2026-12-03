@@ -28,6 +28,9 @@
 #   index              (static) 无 RSS/Sitemap 博客的列表页地址
 #   link_regex         (static) 列表页提取文章链接的正则
 #   content            (static) 正文 CSS 选择器，trafilatura 抽不好时兜底
+#   url_regex          (static) sitemap 里 URL 必须匹配的正则（比 filter 精确）
+#   keywords           (static/cms) 只保留标题/摘要命中任一关键词的条目
+#   title_from_page    (static) URL 是数字 ID 时，拿页面真实标题
 #   org / orgs         (huggingface) 组织名
 #   exclude_regex      (huggingface) 跳过命中的模型名正则
 
@@ -259,6 +262,67 @@ sites:
     type: huggingface
     org: stepfun-ai
     limit: 5
+
+  # ---------- 国产 AI 芯片 / 半导体产业链 ----------
+  # 厂商官网（昇腾/寒武纪/壁仞/摩尔线程等）都是 JS 渲染且没有 feed，抓不了；
+  # 这里走行业媒体，用 keywords 把泛科技站收窄到芯片话题。
+  - name: dramx
+    type: static
+    sitemap: https://www.dramx.com/sitemap.xml
+    # 文章 URL 形如 /News/IC/20261203-41558.html；分类页没有日期段，用正则排掉
+    url_regex: "^https://www\\.dramx\\.com/News/[^/]+/\\d{8}-\\d+\\.html$"
+    content: ".newscont"
+    title_from_page: true      # URL 是数字 ID，标题要从页面取
+    limit: 10
+
+  - name: digitimes
+    type: cms
+    feed: https://www.digitimes.com/rss/daily.xml
+    limit: 10
+
+  - name: trendforce
+    type: static
+    # RSS 停在 2026-07、sitemap 停在 2026-10，只有列表页是当天的
+    index: https://www.trendforce.com/news/
+    link_regex: "/news/20\\d{2}/\\d{2}/\\d{2}/"
+    limit: 10
+
+  - name: pandaily
+    type: static
+    feed: https://pandaily.com/feed/
+    keywords:
+      - Huawei
+      - Ascend
+      - 昇腾
+      - Cambricon
+      - 寒武纪
+      - Biren
+      - 壁仞
+      - Moore Threads
+      - 摩尔线程
+      - MetaX
+      - 沐曦
+      - Enflame
+      - 燧原
+      - Iluvatar
+      - 天数智芯
+      - Kunlunxin
+      - 昆仑芯
+      - T-Head
+      - 平头哥
+      - SMIC
+      - 中芯国际
+      - CXMT
+      - YMTC
+      - HuaHong
+      - semiconductor
+      - AI chip
+      - chips
+      - wafer
+      - export control
+      - 芯片
+      - 半导体
+    limit: 10
 
   # ---------- 主流 AI Infra / 框架 / 芯片工程博客 ----------
   - name: pytorch-blog

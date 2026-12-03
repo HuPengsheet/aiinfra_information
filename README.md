@@ -98,6 +98,9 @@ load(site, item, out_dir, assets)    -> Article       # 才去拉正文和图片
   完整页面先试站点配置的 `content` 选择器，不行再回退 trafilatura。
   leimao 这类代码密集的页面必须走选择器，否则会被压成一行。
 - **front matter**：标题按 YAML 标量转义，含冒号也不会破坏解析。
+- **话题收窄**：泛科技站配 `keywords` 后，只保留标题/摘要命中关键词的条目（某站语料里芯片相关
+  太少就会长期无产出，这类站不如不配）。sitemap 站可用 `url_regex` 精确筛文章 URL，
+  用 `title_from_page` 从页面取真实标题（针对 URL 是数字 ID 的站）。
 
 ## 已知限制
 

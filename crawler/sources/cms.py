@@ -43,14 +43,21 @@ def _feed_items(site):
         key=lambda e: e.get("published_parsed") or e.get("updated_parsed") or (0,) * 9,
         reverse=True,
     )
-    return [{
+    limit = site.get("limit", 10)
+    keywords = site.get("keywords")
+    take = max(limit * 8, 60) if keywords else limit
+    items = [{
         "key": e.get("link", "") or e.get("title", ""),
         "url": e.get("link", ""),
         "title": e.get("title", ""),
         "date": text.to_datetime(e.get("published") or e.get("updated")),
         "author": e.get("author", ""),
         "_html": (e.get("content") or [{}])[0].get("value", "") or e.get("summary", ""),
-    } for e in entries[: site.get("limit", 10)]]
+    } for e in entries[:take]]
+    if keywords:
+        items = [i for i in items
+                 if text.keyword_hit(keywords, i["title"], text.strip_html(i["_html"]))]
+    return items[:limit]
 
 
 def discover(site):

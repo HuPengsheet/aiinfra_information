@@ -60,3 +60,16 @@ def slugify(t, maxlen=60):
     """标题 -> 文件名。保留中文，其余非字母数字压成一个连字符。"""
     s = re.sub(r"[^\w一-鿿]+", "-", (t or "").lower()).strip("-")
     return s[:maxlen].rstrip("-") or "untitled"
+
+
+def strip_html(s):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", s or "")).strip()
+
+
+def keyword_hit(keywords, *blobs):
+    """关键词过滤。keywords 为空时恒为 True；否则任一关键词出现在任一文本里即命中。"""
+    if not keywords:
+        return True
+    haystack = " ".join(str(b or "") for b in blobs).lower()
+    return any(str(k).lower() in haystack for k in keywords)
+

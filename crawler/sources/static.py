@@ -32,14 +32,26 @@ def _feed_items(site):
         key=lambda e: e.get("published_parsed") or e.get("updated_parsed") or (0,) * 9,
         reverse=True,
     )
-    return [{
+    limit = site.get("limit", 10)
+    keywords = site.get("keywords")
+    # 要过滤时多拿一些候选，否则过滤完可能一篇不剩
+    take = max(limit * 8, 60) if keywords else limit
+    items = [{
         "key": e.get("link", "") or e.get("title", ""),
         "url": e.get("link", ""),
         "title": text.clean_title(e.get("title", "")),
         "date": text.to_datetime(e.get("published") or e.get("updated")),
         "author": e.get("author", ""),
         "_entry": e,
-    } for e in entries[: site.get("limit", 10)]]
+    } for e in entries[:take]]
+    if keywords:
+        items = [i for i in items
+                 if text.keyword_hit(keywords, i["title"], text.strip_html(_entry_text(i["_entry"])))]
+    return items[:limit]
+
+
+def _entry_text(entry):
+    return entry.get("summary", "") or "".join(c.get("value", "") for c in entry.get("content") or [])
 
 
 # ---------------- sitemap ----------------
@@ -68,7 +80,7 @@ def _date_from_url(url):
     return text.to_datetime(url[-10:])
 
 
-def _sitemap_urls(sitemap_url, filter_str, exclude=None, depth=0):
+def _sitemap_urls(sitemap_url, filter_str, exclude=None, url_regex=None, depth=0):
     if depth > 2:
         return []
     root = ET.fromstring(http.fetch(sitemap_url).content)
@@ -79,10 +91,11 @@ def _sitemap_urls(sitemap_url, filter_str, exclude=None, depth=0):
         urls = []
         for loc in children:
             if loc.text:
-                urls += _sitemap_urls(loc.text.strip(), filter_str, exclude, depth + 1)
+                urls += _sitemap_urls(loc.text.strip(), filter_str, exclude, url_regex, depth + 1)
         return urls
 
     exclude = exclude or []
+    rx = re.compile(url_regex) if url_regex else None
     urls = []
     for node in root.findall("sm:url", NS):
         loc = node.find("sm:loc", NS)
@@ -92,6 +105,8 @@ def _sitemap_urls(sitemap_url, filter_str, exclude=None, depth=0):
         if filter_str:
             if filter_str not in url or url.rstrip("/").endswith(filter_str.rstrip("/")):
                 continue
+        if rx and not rx.search(url):
+            continue
         if any(ex in url for ex in exclude):
             continue
         lastmod = node.find("sm:lastmod", NS)
@@ -101,20 +116,45 @@ def _sitemap_urls(sitemap_url, filter_str, exclude=None, depth=0):
 
 
 def _sitemap_items(site):
-    urls = _sitemap_urls(site["sitemap"], site.get("filter", ""), site.get("exclude"))
+    urls = _sitemap_urls(site["sitemap"], site.get("filter", ""), site.get("exclude"),
+                         site.get("url_regex"))
     if not urls:
         raise RuntimeError(f'sitemap 无匹配 URL: {site["sitemap"]}')
     # 没有 lastmod 的站退回按 URL 里的日期排序，再退回 URL 本身
     for u in urls:
         u["date"] = u["lastmod"] or _date_from_url(u["url"])
     urls.sort(key=lambda u: (u["date"] or datetime(1970, 1, 1), u["url"]), reverse=True)
-    return [{
+
+    limit = site.get("limit", 10)
+    keywords = site.get("keywords")
+    items = [{
         "key": u["url"],
         "url": u["url"],
         "title": os.path.basename(u["url"].rstrip("/")).replace("-", " "),
         "date": u["date"],
         "author": "",
-    } for u in urls[: site.get("limit", 10)]]
+    } for u in urls[: max(limit * 8, 60) if keywords else limit]]
+    if keywords:
+        items = [i for i in items if text.keyword_hit(keywords, i["title"], i["url"])]
+    items = items[:limit]
+
+    # URL 是数字 ID 的站（如 dramx 的 /News/IC/20261203-41558.html），
+    # 拿页面真实标题；顺便缓存正文，load 时不必再抓一次。
+    if site.get("title_from_page"):
+        for it in items:
+            try:
+                r = http.fetch(it["url"])
+                html_text = _decode_response(r)
+                meta = extract_meta(html_text)
+                it["_page_html"] = html_text
+                it["_page_meta"] = meta
+                it["title"] = meta["title"] or it["title"]
+                # URL 里的日期更可靠（页面里的日期常是推荐位/免责声明里的旧日期）
+                it["date"] = it["date"] or text.to_datetime(meta["date"])
+                it["author"] = meta["author"]
+            except Exception:
+                pass
+    return items
 
 
 def _page_items(site):
