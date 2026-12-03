@@ -12,6 +12,9 @@
 #   home               站点首页（写进 front matter 的 source 兜底）
 #   limit              每次最多发现多少条候选（增量模式下只处理没见过的）
 #   pattern            (clone) 仓库里的 markdown 通配符
+#   order              (github) numbered 表示文件名里的序号即发布顺序（如 blogNN_）
+#   date_source        (github) 文件名/front matter 都没日期时：frontmatter | commit | none
+#   url_style          (github) 文章链接拼法：filename | slug | datepath | blob
 #   exclude            (clone/static) 排除的路径或 URL 片段
 #   label              (clone) 只抓标签里含该关键词的译文（如 en）
 #   include_prerelease (github_release) 是否包含预发布版本（默认 false）
@@ -155,6 +158,21 @@ sites:
     github: NVIDIA/TensorRT-LLM
     limit: 5
 
+  # TensorRT-LLM 官方技术博客：docs/source/blogs/tech_blog 下的 markdown。
+  # 文件名是 blogNN_ 序号、且没有 front matter 日期，所以按序号排序、
+  # 只为落盘的那几篇查一次提交时间。
+  - name: tensorrt-llm-tech-blog
+    type: github
+    github: NVIDIA/TensorRT-LLM
+    branch: main
+    path: docs/source/blogs/tech_blog
+    url_base: https://github.com/NVIDIA/TensorRT-LLM/blob/main/docs/source/blogs/tech_blog
+    url_style: blob
+    order: numbered
+    date_source: commit
+    home: https://github.com/NVIDIA/TensorRT-LLM/tree/main/docs/source/blogs/tech_blog
+    limit: 5
+
   - name: nvidia-tensorrt
     type: cms
     feed: https://developer.nvidia.com/blog/tag/tensorrt/feed/
@@ -273,7 +291,8 @@ sites:
 
   - name: semianalysis
     type: cms
-    feed: https://www.semianalysis.com/feed
+    # 主域名的 /feed 对非浏览器客户端返回 429，用 Substack 原生域名
+    feed: https://semianalysis.substack.com/feed
     limit: 10
 
   # ---------- 推理编排、KV Cache 与核心算子库 ----------

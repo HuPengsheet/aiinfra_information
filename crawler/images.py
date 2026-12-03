@@ -143,11 +143,22 @@ def _rewrite_markdown_images(md_text, resolve):
     return re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", repl_md, md_text)
 
 
+def _github_repo_path(src, repo, branch):
+    """把 GitHub 的绝对 raw/blob 地址换成仓库内路径；其它外链返回 None。"""
+    for prefix in (f"{RAW}/{repo}/{branch}/",
+                   f"https://github.com/{repo}/raw/{branch}/",
+                   f"https://github.com/{repo}/blob/{branch}/"):
+        if src.startswith(prefix):
+            return "/" + src[len(prefix):]
+    return None
+
+
 def download_images_from_repo(md_text, repo, branch, md_path, assets_dir, assets_basename):
     """github 类型：相对路径图片从 GitHub raw 下载。
 
     站点用两种写法：`/assets/img/x.png`（站根相对）和 `../assets/x.png`（相对 md 目录）。
-    两种都生成候选仓库路径，先成功的那个算数。
+    也有直接写 `https://github.com/<repo>/raw/<branch>/...` 绝对地址的（如 TRT-LLM 的
+    tech_blog），一并下载到本地，其余外链保持原样。
     """
     fresh_dir(assets_dir)
     md_dir = posixpath.dirname(md_path)
@@ -155,8 +166,12 @@ def download_images_from_repo(md_text, repo, branch, md_path, assets_dir, assets
 
     def resolve(src):
         src = src.strip()
-        if not src or src.startswith(("data:", "http://", "https://", "mailto:", "#")):
+        if not src or src.startswith(("data:", "mailto:", "#")):
             return None
+        if src.startswith(("http://", "https://")):
+            src = _github_repo_path(src, repo, branch)
+            if not src:
+                return None
         stripped = src.lstrip("/").split("#")[0].split("?")[0]
         candidates = [stripped] if src.startswith("/") else []
         candidates.append(posixpath.normpath(posixpath.join(md_dir, stripped)))

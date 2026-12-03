@@ -6,7 +6,7 @@
 
 | type | 取法 | 站点示例 |
 |---|---|---|
-| `github` | GitHub API 列目录 + raw 取原文，**不 clone** | vllm、lmsys、ezyang |
+| `github` | GitHub API 列目录 + raw 取原文，**不 clone**（限流时回退目录页 HTML） | vllm、lmsys、ezyang、tensorrt-llm-tech-blog |
 | `clone` | 浅 clone 仓库读 `.md`（内容里没日期，只能靠 git 提交时间） | yang-yifan、mlc |
 | `github_release` | GitHub Releases API（限流回退 `releases.atom`），自动跳过预发布 | tensorrt、tensorrt-llm、cutlass、nccl、triton、flash-attention、flashinfer、nvidia-dynamo、mooncake、lmcache、verl、megatron-lm、torchtitan、deepspeed、jax、llama-cpp、mlx 等 |
 | `static` | 走 feed / sitemap / 列表页 / 版本化单页，抓 HTML 抽正文 | veitner、modular、leimao、aleksagordic、cuda-release-notes、deepseek、qwen、fireworks、anyscale、primeintellect、amd-rocm、anthropic-eng、thinkingmachines、openai、cursor、horace、siboehm、hazyresearch 等 |
@@ -50,6 +50,15 @@ front matter：`title / date / author / source / site`。
 见 [`deploy/crontab.example`](deploy/crontab.example)。`run.py` 有站点失败时返回 1，
 可以在 cron 里接告警。
 
+GitHub API 未认证只有 60 次/小时/IP，而全量一轮约消耗 26 次，跑两轮就没了。
+把 token 放 `deploy/.env`（已 gitignore）：
+
+```bash
+echo 'GITHUB_TOKEN=github_pat_xxx' > deploy/.env && chmod 600 deploy/.env
+```
+
+生成方式见文末「GitHub token」。crontab 里先 `set -a; . deploy/.env; set +a` 再跑。
+
 ## 目录结构
 
 ```
@@ -92,7 +101,9 @@ load(site, item, out_dir, assets)    -> Article       # 才去拉正文和图片
 
 ## 已知限制
 
-- `github` 类型未认证限流 60 次/小时/IP（一个站点一次运行占 1 次）。配 `GITHUB_TOKEN` 可提到 5000。
+- `github` 类型未认证限流 60 次/小时/IP，是所有站点共享的。列目录在限流时会自动回退到
+  目录页 HTML（不占配额）；按提交时间取日期的那几个站会退化成本次没有 `date`。
+  配 `GITHUB_TOKEN` 提到 5000 次/小时可彻底避免。
 - `clone` 类型的两个仓库合计约 200M，首次 clone 较慢，之后每次 `git pull` 不到 1 秒。
 - 带大量配图的文章（如 aleksagordic 35 张图 / 14MB）单篇要 15–20 秒，是整轮主要耗时来源。
 - 站点改版（选择器 / feed 结构变化）需要改 `sites.yaml`；失败的站点会出现在运行汇总里。

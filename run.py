@@ -79,7 +79,10 @@ def run_site(site, full, max_per_site):
             # 文件名用条目自带的日期+标题；标题还没拿到的（github 类型只给了路径）
             # 就退回路径里的 slug，保证落盘名稳定、不撞车。
             hint = item.get("title") or _stem_from_key(item.get("path") or item.get("key") or "")
-            stem = f"{text.norm_date(item.get('date')) or '0000-00-00'}-{text.slugify(hint)}"
+            date_prefix = text.norm_date(item.get("date"))
+            slug = text.slugify(hint)
+            # 没有发布日期的站点（如按序号排列的仓库文档）不加伪日期前缀
+            stem = f"{date_prefix}-{slug}" if date_prefix else slug
             try:
                 article = source.load(site, item,
                                       os.path.join(config.OUT, output_dir(site["type"]), name),

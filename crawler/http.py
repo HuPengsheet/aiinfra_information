@@ -2,6 +2,7 @@
 
 import os
 import threading
+import time
 
 import requests
 
@@ -28,9 +29,15 @@ def session():
 def fetch(url, **kwargs):
     """带重试的 GET。4xx 直接抛错（重试也没用），5xx/超时重试。"""
     last = None
-    for _ in range(RETRIES):
+    for attempt in range(RETRIES):
         try:
             r = session().get(url, timeout=TIMEOUT, **kwargs)
+            if r.status_code == 429:
+                # 站点限流，等一会儿再试；Retry-After 优先
+                last = RuntimeError("HTTP 429")
+                wait = r.headers.get("Retry-After")
+                time.sleep(min(int(wait) if (wait or "").isdigit() else 2 ** attempt, 15))
+                continue
             if r.status_code >= 500:
                 raise RuntimeError(f"HTTP {r.status_code}")
             r.raise_for_status()
